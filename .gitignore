@@ -21,3 +21,20 @@ __pycache__/
 
 # the Chinese fonts' variable sources (tools/make_zh_font.py): only the subsets are kept
 assets/fonts/NotoSans*[[]wght[]].ttf
+3ds/pgo/
+3ds/pgo-port/
+
+# Port a 3DS: la documentacion propia queda solo en este equipo
+docs/3ds/
+.DS_Store
+
+# juegos, partidas y paquetes: nunca al repositorio
+*.gba
+*.gbc
+*.gb
+*.cia
+*.3dsx
+*.elf
+*.sav.antes-gbads
+*.gcda
+perf.txt
