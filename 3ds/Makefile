@@ -34,7 +34,7 @@ LIBS      := $(MGBA_LIB)/libmgba.a $(wildcard $(MGBA_LIB)/zlib/libzlibstatic.a) 
 
 # la parte de GBA DS sin SDL (las mismas fuentes que build/host/harness)
 CORE_SRC  := src/emu.c src/patch.c src/mapcap.c src/profiles.c src/logo_masks.c
-SRC       := $(addprefix $(ROOT)/,$(CORE_SRC)) $(wildcard $(ROOT)/third_party/rzstd/src/*.c) $(ROOT)/3ds/source/main_3ds.c $(ROOT)/3ds/source/audio.c $(ROOT)/3ds/source/stretch.c $(ROOT)/3ds/source/mapview.c $(ROOT)/3ds/source/menu.c
+SRC       := $(addprefix $(ROOT)/,$(CORE_SRC)) $(wildcard $(ROOT)/third_party/rzstd/src/*.c) $(ROOT)/3ds/source/main_3ds.c $(ROOT)/3ds/source/audio.c $(ROOT)/3ds/source/stretch.c $(ROOT)/3ds/source/mapview.c $(ROOT)/3ds/source/menu.c $(ROOT)/3ds/source/prefs.c
 OBJ       := $(patsubst $(ROOT)/%.c,$(OUT)/%.o,$(SRC))
 
 all: $(DIST)/gba-ds.cia

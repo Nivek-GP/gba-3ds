@@ -56,13 +56,25 @@ enum { ASK_NOTHING, ASK_EXIT, ASK_LOAD, ASK_OVERWRITE };
 #define CTRL_H 38
 #define VIEW_H 213  /* lo que se ve del contenido, sobre la barra de abajo */
 #define FOOT_Y 214 /* barra de 26 px, como la de la consola */
-#define CONTENT_H (GROUPS * GROUP_H)
-#define SCROLL_MAX (CONTENT_H - VIEW_H)
+#define SHOWN (GROUPS - noMap) /* grupos a la vista */
+#define SCROLL_MAX (SHOWN * GROUP_H - VIEW_H)
 #define BAR_X 304   /* la barra de desplazamiento */
 #define BAR_TOP 8
 #define BAR_H (VIEW_H - 16)
 #define CLICK_EVERY 14 /* pixeles de desplazamiento por cada clic */
 #define THUMB_H 57  /* como el de la consola */
+
+/* sin imagen en la pantalla de abajo, su grupo no aparece y los de despues suben */
+static bool noMap;
+
+/* el sitio de un grupo en la lista, y el grupo que hay en un sitio */
+static int placeOf(int row) {
+	return row - (noMap && row > ROW_MAP);
+}
+
+static int rowAt(int place) {
+	return place + (noMap && place >= ROW_MAP);
+}
 
 static const int options[GROUPS] = { STATE_SLOTS, 2, SCALE_COUNT, SCALE_COUNT, 2, 2 };
 static const char* const titles[GROUPS] = { "Ranura de estado", "", "Pantalla superior", "Pantalla inferior", "Filtro",
@@ -290,10 +302,10 @@ static u32 mix(u32 a, u32 b) {
 /* una celda del control partido. Como en la consola, tres estados que cambian en seco: sin elegir
  * (sobresale, con sombra debajo), pulsandose (hundida, gris y texto claro) y elegida (hundida,
  * verde y con muesca) */
-static void cell(const Theme* t, int row, int i, float y, bool off, bool held) {
-	bool dim = off || (row == ROW_STATE && i == 1 && !slotUsed);
+static void cell(const Theme* t, int row, int i, float y, bool held) {
+	bool dim = row == ROW_STATE && i == 1 && !slotUsed;
 	float w = CTRL_W / (float) options[row], x = CTRL_X + i * w;
-	bool on = !off && value(row) == i;
+	bool on = value(row) == i;
 	float x0 = x + (i ? 1 : 0), x1 = x + w;
 	bool first = i == 0, last = i == options[row] - 1;
 	float lx = x0 + (first ? 4 : 0), lw = x1 - x0 - (first ? 4 : 0) - (last ? 4 : 0);
@@ -326,17 +338,17 @@ static void cell(const Theme* t, int row, int i, float y, bool off, bool held) {
 }
 
 /* un grupo: titulo con icono, control partido y separador */
-static void group(const Theme* t, int row, float top, bool off, int focused, int held, unsigned tick) {
-	const char* title = off ? "Pantalla inferior (sin imagen)" : row == ROW_STATE ? stateTitle : titles[row];
+static void group(const Theme* t, int row, float top, int focused, int held, unsigned tick) {
+	const char* title = row == ROW_STATE ? stateTitle : titles[row];
 	/* a la izquierda, alineados con el control, como en la consola */
-	icon(row, CTRL_X - 2, top + 9, off ? t->faded : t->mark);
-	text(title, CTRL_X + 14, top + 6, 0.55f, off ? t->faded : t->ink, 0);
+	icon(row, CTRL_X - 2, top + 9, t->mark);
+	text(title, CTRL_X + 14, top + 6, 0.55f, t->ink, 0);
 
 	float y = top + HEAD_H + 4, w = CTRL_W / (float) options[row];
 	roundRect(CTRL_X - 4, y - 4, CTRL_W + 8, CTRL_H + 8, 8, t->rim);
 	roundRect(CTRL_X - 1, y - 1, CTRL_W + 2, CTRL_H + 2, 6, t->edge);
 	for (int i = 0; i < options[row]; ++i) {
-		cell(t, row, i, y, off, held == i);
+		cell(t, row, i, y, held == i);
 	}
 	if (focused >= 0) {
 		cursor(CTRL_X + focused * w, y, w, CTRL_H, tick);
@@ -377,18 +389,18 @@ static void footer(const Theme* t, const char* left, const char* right, int focu
 }
 
 static void drawMenu(C3D_RenderTarget* bottom, int sel, int foot, int act, int heldRow, int heldCell, float scroll,
-		bool hasMap, unsigned tick) {
+		unsigned tick) {
 	Theme t = theme();
 	C2D_TargetClear(bottom, t.bg);
 	C2D_SceneBegin(bottom);
 	C2D_TextBufClear(textBuf);
 	stripes(&t);
-	for (int i = 0; i < GROUPS; ++i) {
-		float top = i * GROUP_H - (int) scroll;
+	for (int place = 0; place < SHOWN; ++place) {
+		int row = rowAt(place);
+		float top = place * GROUP_H - (int) scroll;
 		if (top < VIEW_H && top + GROUP_H > 0) {
-			bool off = i == ROW_MAP && !hasMap;
-			int focus = sel != i || off ? -1 : i == ROW_STATE ? act : value(i);
-			group(&t, i, top, off, focus, heldRow == i ? heldCell : -1, tick);
+			int focus = sel != row ? -1 : row == ROW_STATE ? act : value(row);
+			group(&t, row, top, focus, heldRow == row ? heldCell : -1, tick);
 		}
 	}
 	scrollbar(&t, scroll);
@@ -412,7 +424,7 @@ static void drawConfirm(C3D_RenderTarget* bottom, int ask, int foot, int down, u
 }
 
 /* el boton que hay en un punto de la pantalla (la barra de abajo es la fila ROW_FOOTER) */
-static bool buttonAt(int x, int y, int scroll, bool confirm, bool hasMap, int* row, int* cellOut) {
+static bool buttonAt(int x, int y, int scroll, bool confirm, int* row, int* cellOut) {
 	if (y >= FOOT_Y) {
 		*row = ROW_FOOTER;
 		*cellOut = x >= 160;
@@ -421,11 +433,12 @@ static bool buttonAt(int x, int y, int scroll, bool confirm, bool hasMap, int* r
 	if (confirm || x < CTRL_X || x >= CTRL_X + CTRL_W) {
 		return false;
 	}
-	int at = y + scroll, i = at / GROUP_H;
-	int inside = at - i * GROUP_H - (HEAD_H + 4);
-	if (i >= GROUPS || inside < -4 || inside >= CTRL_H + 4 || (i == ROW_MAP && !hasMap)) {
+	int at = y + scroll, place = at / GROUP_H;
+	int inside = at - place * GROUP_H - (HEAD_H + 4);
+	if (place >= SHOWN || inside < -4 || inside >= CTRL_H + 4) {
 		return false;
 	}
+	int i = rowAt(place);
 	*row = i;
 	*cellOut = (x - CTRL_X) * options[i] / CTRL_W;
 	return true;
@@ -443,6 +456,7 @@ static void saveSlot(const MenuHost* host) {
 }
 
 bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
+	noMap = !hasMap;
 	int sel = ROW_SLOT;
 	int act = 0; /* en el grupo de acciones: 0 guardar, 1 cargar */
 	readSlot(host);
@@ -466,7 +480,7 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			drawConfirm(bottom, confirm, foot, heldRow == ROW_FOOTER ? heldCell : -1, tick);
 		} else {
 			/* con el dedo puesto la consola no muestra el cursor */
-			drawMenu(bottom, touching ? -1 : sel, foot, act, heldRow, heldCell, scroll, hasMap, tick);
+			drawMenu(bottom, touching ? -1 : sel, foot, act, heldRow, heldCell, scroll, tick);
 		}
 		C3D_FrameEnd(0);
 		++tick;
@@ -520,11 +534,11 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			/* el boton bajo el dedo, si no es ya el elegido */
 			int row = -1, col = -1;
 			bool on = (touching || tapped) && !dragging && !onBar &&
-				buttonAt(startX, startY, (int) scroll, confirm, hasMap, &row, &col) &&
+				buttonAt(startX, startY, (int) scroll, confirm, &row, &col) &&
 				!(row != ROW_FOOTER && value(row) == col);
 			if (on && touching) {
 				int nowRow, nowCol;
-				bool still = buttonAt(lastX, lastY, (int) scroll, confirm, hasMap, &nowRow, &nowCol) && nowRow == row &&
+				bool still = buttonAt(lastX, lastY, (int) scroll, confirm, &nowRow, &nowCol) && nowRow == row &&
 					nowCol == col;
 				if (!still) {
 					heldRow = heldCell = -1; /* el dedo se salio */
@@ -570,12 +584,12 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 				int step = down & KEY_DOWN ? 1 : down & KEY_UP ? ROWS - 1 : 0;
 				if (step) {
 					sel = (sel + step) % ROWS;
-					if (sel == ROW_MAP && !hasMap) sel = (sel + step) % ROWS;
+					if (sel == ROW_MAP && noMap) sel = (sel + step) % ROWS;
 				}
 				/* que el grupo elegido quede a la vista, tambien si el dedo se lo habia llevado y se
 				 * pulsa izquierda, derecha o A: nada cambia sin verse */
 				if (sel < GROUPS && (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT | KEY_A))) {
-					float top = sel * GROUP_H;
+					float top = placeOf(sel) * GROUP_H;
 					if (top < target) target = top;
 					if (top + GROUP_H > target + VIEW_H) target = top + GROUP_H - VIEW_H;
 				}
@@ -603,7 +617,7 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			/* el cursor cambio de sitio (si ademas se pulsa algo, basta con el clic del boton) */
 			if (pushRow < 0 && (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) &&
 					(sel != wasSel || act != wasAct || foot != wasFoot)) {
-				audio_click(CLICK_SCROLL);
+				audio_click(CLICK_MOVE);
 			}
 			if (pushRow >= 0) {
 				heldRow = pushRow;

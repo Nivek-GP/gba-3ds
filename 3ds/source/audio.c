@@ -25,10 +25,12 @@
 static bool ready;
 /* el clic de los menus, en su propio canal */
 #define CLICK_RATE 32728 /* la del DSP: sin cambiar de frecuencia suena mas limpio */
-/* desplazar (7 ms), hundir un boton (30 ms) y soltarlo (20 ms), seguidos en un mismo bufer */
-static const unsigned clickLen[3] = { 224, 960, 640 };
-static const unsigned clickAt[3] = { 0, 224, 224 + 960 };
-#define CLICK_TOTAL (224 + 960 + 640)
+/* desplazar (7 ms), hundir un boton (30 ms), soltarlo (20 ms) y mover el cursor (como desplazar, mas
+ * fuerte), seguidos en un mismo bufer */
+#define CLICKS 4
+static const unsigned clickLen[CLICKS] = { 224, 960, 640, 224 };
+static const unsigned clickAt[CLICKS] = { 0, 224, 224 + 960, 224 + 960 + 640 };
+#define CLICK_TOTAL (224 + 960 + 640 + 224)
 static int16_t* click;
 static ndspWaveBuf clickBuf;
 static int16_t* mem;
@@ -139,7 +141,7 @@ static void setPaused(bool on) {
  * en pocos milisegundos) sobre un cuerpo grave corto; al soltarla, solo un chasquido mas suave. */
 static void makeClicks(void) {
 	uint32_t seed = 0x1234567;
-	for (unsigned kind = 0; kind < 3; ++kind) {
+	for (unsigned kind = 0; kind < CLICKS; ++kind) {
 		float prev = 0;
 		for (unsigned i = 0; i < clickLen[kind]; ++i) {
 			float t = (float) i / CLICK_RATE;
@@ -150,8 +152,8 @@ static void makeClicks(void) {
 			float hiss = (white - prev) * 0.5f; /* sin graves: suena a plastico, no a golpe */
 			prev = white;
 			float v;
-			if (kind == CLICK_SCROLL) {
-				v = 9000.f * sinf(6.2831853f * 2400.f * t) * expf(-t * 900.f);
+			if (kind == CLICK_SCROLL || kind == CLICK_MOVE) {
+				v = (kind == CLICK_MOVE ? 14000.f : 9000.f) * sinf(6.2831853f * 2400.f * t) * expf(-t * 900.f);
 			} else if (kind == CLICK_DOWN) {
 				v = 16000.f * hiss * expf(-t * 700.f) + 6500.f * sinf(6.2831853f * 4900.f * t) * expf(-t * 1100.f) +
 					7000.f * sinf(6.2831853f * 700.f * t) * expf(-t * 260.f);

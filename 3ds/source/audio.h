@@ -17,7 +17,8 @@ void audio_process(void);
 void audio_stop(void);    /* al salir del juego */
 void audio_hold(bool on); /* callar y retomar donde quedo (menu) */
 /* los sonidos de los menus; suenan aunque el juego este callado */
-typedef enum { CLICK_SCROLL, CLICK_DOWN, CLICK_UP } Click; /* desplazar, hundir un boton, soltarlo */
+/* desplazar, hundir un boton, soltarlo, mover el cursor */
+typedef enum { CLICK_SCROLL, CLICK_DOWN, CLICK_UP, CLICK_MOVE } Click;
 void audio_click(Click kind);
 /* cortes (la reserva se vacio) y bloques descartados desde la llamada anterior */
 void audio_stats(unsigned* gaps, unsigned* drops);

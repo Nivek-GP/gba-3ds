@@ -20,6 +20,7 @@
 #include "emu.h"
 #include "mapview.h"
 #include "menu.h"
+#include "prefs.h"
 
 u32 __stacksize__ = 256 * 1024;
 
@@ -425,6 +426,7 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 	if (dot) {
 		*dot = 0;
 	}
+	prefs_load(menuRom);
 
 	bool hasMap = mapview_open(path, emu.gameCode);
 	/* la pantalla de abajo pasa de la consola de texto a la GPU */
@@ -458,7 +460,9 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 		if (hidKeysDown() & KEY_TOUCH) {
 			outputWait();
 			audio_hold(true);
-			if (!menu_run(bottomTarget, hasMap, &menuHost)) {
+			bool resume = menu_run(bottomTarget, hasMap, &menuHost);
+			prefs_save(menuRom);
+			if (!resume) {
 				break;
 			}
 			audio_hold(false);
