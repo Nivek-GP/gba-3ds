@@ -5,8 +5,12 @@
 #endif
 
 #include <pthread.h>
+#ifdef __3DS__
+#include <3ds.h>
+#else
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +48,9 @@ struct MapCapture {
 
 	/* async machinery */
 	pthread_t thread;
+#ifdef __3DS__
+	Thread ctr; /* on core 2: a pthread would share the game's core */
+#endif
 	bool noThread; /* no threads (the web build): captures run in mapcap_request */
 	pthread_mutex_t lock;
 	pthread_cond_t cond;
@@ -737,7 +744,7 @@ static void publish(MapCapture* mc, const char* err);
 static void* worker(void* arg) {
 	MapCapture* mc = arg;
 	/* the live game (and its audio) gets the CPU first */
-#ifndef __wasi__
+#if !defined(__wasi__) && !defined(__3DS__)
 	setpriority(PRIO_PROCESS, (id_t) syscall(SYS_gettid), 10);
 #endif
 #ifdef __ANDROID__
@@ -834,6 +841,12 @@ MapCapture* mapcap_create(const char* romPath, const char* gameCode, bool tight)
 	return mc;
 }
 
+#ifdef __3DS__
+static void worker3ds(void* arg) {
+	worker(arg);
+}
+#endif
+
 /* GBADS_SYNC=1 (regression tests): captures run in mapcap_request, the
  * game waiting for them, as in the web build, so every run gives the same
  * pictures at the same frames. */
@@ -843,7 +856,13 @@ static void start_thread(MapCapture* mc) {
 	if (sync) mc->noThread = true;
 	if (!mc->running && !mc->noThread) {
 		mc->running = true;
+#ifdef __3DS__
+		/* New 3DS core 2, below the video thread there (0x18) */
+		mc->ctr = threadCreate(worker3ds, mc, 256 * 1024, 0x30, 2, false);
+		if (!mc->ctr) mc->running = false, mc->noThread = true;
+#else
 		if (pthread_create(&mc->thread, NULL, worker, mc) != 0) mc->running = false, mc->noThread = true;
+#endif
 	}
 }
 
@@ -860,7 +879,12 @@ void mapcap_destroy(MapCapture* mc) {
 		if (mc->busy) mc->cancel = true; /* (closing: a capture running isn't waited for: some take seconds) */
 		pthread_cond_signal(&mc->cond);
 		pthread_mutex_unlock(&mc->lock);
+#ifdef __3DS__
+		threadJoin(mc->ctr, U64_MAX);
+		threadFree(mc->ctr);
+#else
 		pthread_join(mc->thread, NULL);
+#endif
 	}
 	emu_close(&mc->shadow);
 	for (int i = 0; i < MAP_MAX_FRAMES; ++i) {

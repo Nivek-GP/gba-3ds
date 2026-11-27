@@ -44,7 +44,9 @@ static void quiet_log(struct mLogger* l, int cat, enum mLogLevel level, const ch
 }
 static struct mLogger quietLogger = { .log = quiet_log };
 
-#ifndef __wasi__ /* (the web build has no threads) */
+/* (the web build has no threads; on the 3DS there is no mmap: the save is a copy in memory, which
+ * mGBA's own sync writes out, so it mustn't be wrapped) */
+#if !defined(__wasi__) && !defined(__3DS__)
 /* ------------------------------------------------- battery saves, async
  * When a game writes its save, mGBA flushes it from the emulation thread a
  * few frames later: futimens + msync + fsync. On Android's shared storage
@@ -610,7 +612,7 @@ bool emu_open(Emu* e, const char* romPath, const char* savePath, bool audio) {
 		return false;
 	}
 	if (savePath) {
-#ifndef __wasi__
+#if !defined(__wasi__) && !defined(__3DS__)
 		struct VFile* vf = async_save_open(savePath);
 #else
 		struct VFile* vf = VFileOpen(savePath, O_CREAT | O_RDWR);
@@ -956,7 +958,22 @@ static bool write_whole(const char* path, const void* data, size_t n) {
 	if (!f) return false;
 	bool ok = fwrite(data, 1, n, f) == n;
 	ok = fclose(f) == 0 && ok;
+#ifdef __3DS__
+	/* la SD de la 3DS no renombra encima de un archivo: apartar el anterior, y devolverlo si falla */
+	if (ok) {
+		char old[1100];
+		snprintf(old, sizeof(old), "%s.old", path);
+		remove(old);
+		bool had = rename(path, old) == 0;
+		ok = rename(tmp, path) == 0;
+		if (had) {
+			if (ok) remove(old);
+			else rename(old, path);
+		}
+	}
+#else
 	if (ok) ok = rename(tmp, path) == 0;
+#endif
 	if (!ok) remove(tmp);
 	return ok;
 }
