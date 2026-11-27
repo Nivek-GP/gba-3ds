@@ -513,6 +513,8 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			if (touching && (up & KEY_TOUCH)) {
 				touching = false;
 				tapped = !dragging;
+				/* el arrastre termina al levantar el dedo: si no, la lista no seguiria despues al cursor */
+				dragging = false;
 			}
 
 			/* el boton bajo el dedo, si no es ya el elegido */
@@ -569,11 +571,13 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 				if (step) {
 					sel = (sel + step) % ROWS;
 					if (sel == ROW_MAP && !hasMap) sel = (sel + step) % ROWS;
-					if (sel < GROUPS) { /* que el grupo elegido quede a la vista */
-						float top = sel * GROUP_H;
-						if (top < target) target = top;
-						if (top + GROUP_H > target + VIEW_H) target = top + GROUP_H - VIEW_H;
-					}
+				}
+				/* que el grupo elegido quede a la vista, tambien si el dedo se lo habia llevado y se
+				 * pulsa izquierda, derecha o A: nada cambia sin verse */
+				if (sel < GROUPS && (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT | KEY_A))) {
+					float top = sel * GROUP_H;
+					if (top < target) target = top;
+					if (top + GROUP_H > target + VIEW_H) target = top + GROUP_H - VIEW_H;
 				}
 				if (sel == ROW_STATE) {
 					if (dir) act = dir > 0;
