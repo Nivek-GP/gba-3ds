@@ -166,15 +166,19 @@ static void triangle(float x0, float y0, float x1, float y1, float x2, float y2,
 	C2D_DrawTriangle(x0, y0, c, x1, y1, c, x2, y2, c, 0.5f);
 }
 
-/* el cursor de la 3DS: solo las cuatro esquinas, por fuera del control, y late */
+/* el cursor de la 3DS: solo las cuatro esquinas, por fuera del control; laten, separandose unos
+ * pixeles del control y volviendo, a la vez que cambian de tono */
 static void cursor(float x, float y, float w, float h, unsigned tick) {
 	float k = (tick % 64 < 32 ? tick % 64 : 64 - tick % 64) / 32.f;
+	k = k * k * (3 - 2 * k); /* frena en los extremos */
 	/* turquesa como la consola en claro; en oscuro, de azul claro a casi blanco */
 	u32 c = settings.dark ? C2D_Color32(0x4C + (int) (k * 0x80), 0xBE + (int) (k * 0x34), 0xFF, 0xFF) :
 		C2D_Color32(0x3A + (int) (k * 0x40), 0xE9, 0xB3 + (int) (k * 0x28), 0xFF);
 	/* en controles bajos (la barra), esquinas mas finas y cortas, para que sigan siendo una L */
 	const bool low = h + 2 * 3 < 32;
-	const float out = low ? 2 : 3, thick = low ? 3 : 4, len = low ? 8 : 14, r = low ? 2 : 4;
+	/* cuanto sobresalen, en pixeles enteros para que brazos y punta no se descuadren */
+	const float out = low ? 1 + (int) (k * 2 + 0.5f) : 2 + (int) (k * 3 + 0.5f);
+	const float thick = low ? 3 : 4, len = low ? 8 : 14, r = low ? 2 : 4;
 	for (int i = 0; i < 4; ++i) {
 		float sx = i & 1 ? -1 : 1, sy = i & 2 ? -1 : 1;
 		float cx = i & 1 ? x + w + out : x - out, cy = i & 2 ? y + h + out : y - out;
@@ -544,6 +548,7 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 
 			/* botones de la consola */
 			int pushRow = -1, pushCell = 0;
+			const int wasSel = sel, wasAct = act, wasFoot = foot;
 			int dir = down & KEY_RIGHT ? 1 : down & KEY_LEFT ? -1 : 0;
 			if (confirm) {
 				if (dir) foot = dir > 0;
@@ -590,6 +595,11 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 						pushCell = v;
 					}
 				}
+			}
+			/* el cursor cambio de sitio (si ademas se pulsa algo, basta con el clic del boton) */
+			if (pushRow < 0 && (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) &&
+					(sel != wasSel || act != wasAct || foot != wasFoot)) {
+				audio_click(CLICK_SCROLL);
 			}
 			if (pushRow >= 0) {
 				heldRow = pushRow;
@@ -651,11 +661,14 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			scroll += (target - scroll) * 0.3f;
 			if (target - scroll < 0.5f && scroll - target < 0.5f) scroll = target;
 		}
-		/* un clic cada vez que el contenido avanza un diente, con el dedo o con la cruceta */
+		/* un clic cada vez que el contenido avanza un diente arrastrado con el dedo (con la cruceta
+		 * ya sono el cambio del cursor) */
 		int at = (int) (scroll + 0.5f) / CLICK_EVERY;
 		if (at != detent) {
 			detent = at;
-			audio_click(CLICK_SCROLL);
+			if (dragging) {
+				audio_click(CLICK_SCROLL);
+			}
 		}
 	}
 	return false;
