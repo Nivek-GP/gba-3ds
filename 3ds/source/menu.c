@@ -47,7 +47,10 @@ static Theme theme(void) {
 }
 
 enum { ROW_SLOT, ROW_STATE, ROW_GAME, ROW_MAP, ROW_FILTER, ROW_THEME, ROW_FOOTER, ROWS };
-enum { ASK_NOTHING, ASK_EXIT, ASK_LOAD, ASK_OVERWRITE };
+enum { ASK_NOTHING, ASK_EXIT, ASK_RESTART, ASK_LOAD, ASK_OVERWRITE };
+enum { FOOT_EXIT, FOOT_RESTART, FOOT_RESUME, FOOT_BUTTONS }; /* la barra de abajo del menu */
+/* al preguntar, la barra tiene dos: cancelar y aceptar */
+#define ASK_BUTTONS 2
 #define GROUPS ROW_FOOTER
 #define GROUP_H 82  /* titulo, control y separador */
 #define HEAD_H 26
@@ -367,24 +370,28 @@ static void scrollbar(const Theme* t, float scroll) {
 	}
 }
 
-/* la barra de abajo, dos botones pegados a los bordes */
-static void footer(const Theme* t, const char* left, const char* right, int focus, int down, unsigned tick) {
+/* la barra de abajo, n botones a todo lo ancho */
+static void footer(const Theme* t, const char* const* labels, int n, int focus, int down, unsigned tick) {
 	rect(0, FOOT_Y - 1, 320, 1, t->edge);
 	C2D_DrawRectangle(0, FOOT_Y, 0.5f, 320, 240 - FOOT_Y, t->bar, t->bar, t->barLow, t->barLow);
 	rect(0, FOOT_Y, 320, 1, t->shine);
-	if (down >= 0) { /* pulsandose */
-		float x = down * 160;
-		rect(x, FOOT_Y, 160, 240 - FOOT_Y, t->held);
-		for (int r = 0; r < 3; ++r) {
-			rect(x, FOOT_Y + r, 160, 1, t->heldTop[r]);
+	for (int i = 0; i < n; ++i) {
+		int x = i * 320 / n, w = (i + 1) * 320 / n - x;
+		if (down == i) { /* pulsandose */
+			rect(x, FOOT_Y, w, 240 - FOOT_Y, t->held);
+			for (int r = 0; r < 3; ++r) {
+				rect(x, FOOT_Y + r, w, 1, t->heldTop[r]);
+			}
 		}
+		if (i) {
+			rect(x - 1, FOOT_Y, 1, 240 - FOOT_Y, t->edge);
+			rect(x, FOOT_Y, 1, 240 - FOOT_Y, t->shine);
+		}
+		text(labels[i], x + w / 2, FOOT_Y + 3, 0.65f, down == i ? t->heldInk : t->ink, C2D_AlignCenter);
 	}
-	rect(159, FOOT_Y, 1, 240 - FOOT_Y, t->edge);
-	rect(160, FOOT_Y, 1, 240 - FOOT_Y, t->shine);
-	text(left, 80, FOOT_Y + 3, 0.65f, down == 0 ? t->heldInk : t->ink, C2D_AlignCenter);
-	text(right, 240, FOOT_Y + 3, 0.65f, down == 1 ? t->heldInk : t->ink, C2D_AlignCenter);
-	if (focus >= 0) {
-		cursor(focus * 160 + 6, FOOT_Y + 4, 148, 19, tick);
+	if (focus >= 0) { /* encima de las divisiones */
+		int x = focus * 320 / n, w = (focus + 1) * 320 / n - x;
+		cursor(x + 6, FOOT_Y + 4, w - 12, 19, tick);
 	}
 }
 
@@ -404,14 +411,18 @@ static void drawMenu(C3D_RenderTarget* bottom, int sel, int foot, int act, int h
 		}
 	}
 	scrollbar(&t, scroll);
-	footer(&t, "Salir del juego", "Continuar", sel == ROW_FOOTER ? foot : -1, heldRow == ROW_FOOTER ? heldCell : -1, tick);
+	static const char* const labels[FOOT_BUTTONS] = { "Salir", "Reiniciar", "Continuar" };
+	footer(&t, labels, FOOT_BUTTONS, sel == ROW_FOOTER ? foot : -1, heldRow == ROW_FOOTER ? heldCell : -1, tick);
 }
 
 static void drawConfirm(C3D_RenderTarget* bottom, int ask, int foot, int down, unsigned tick) {
-	static const char* const question[] = { "", "¿Salir del juego?", "¿Cargar el estado?", "¿Sobrescribir la ranura?" };
-	static const char* const line1[] = { "", "Lo que no hayas guardado", "Perderás el avance desde", "El estado que hay en la ranura" };
-	static const char* const line2[] = { "", "dentro del juego se perderá.", "que se guardó ese estado.", "se reemplazará." };
-	static const char* const yes[] = { "", "Salir", "Cargar", "Guardar" };
+	static const char* const question[] = { "", "¿Salir del juego?", "¿Reiniciar el juego?", "¿Cargar el estado?",
+		"¿Sobrescribir la ranura?" };
+	static const char* const line1[] = { "", "Lo que no hayas guardado", "Lo que no hayas guardado",
+		"Perderás el avance desde", "El estado que hay en la ranura" };
+	static const char* const line2[] = { "", "dentro del juego se perderá.", "dentro del juego se perderá.",
+		"que se guardó ese estado.", "se reemplazará." };
+	static const char* const yes[] = { "", "Salir", "Reiniciar", "Cargar", "Guardar" };
 	Theme t = theme();
 	C2D_TargetClear(bottom, t.bg);
 	C2D_SceneBegin(bottom);
@@ -420,14 +431,15 @@ static void drawConfirm(C3D_RenderTarget* bottom, int ask, int foot, int down, u
 	text(question[ask], 160, 56, 0.7f, t.ink, C2D_AlignCenter);
 	text(line1[ask], 160, 100, 0.6f, t.ink, C2D_AlignCenter);
 	text(line2[ask], 160, 122, 0.6f, t.ink, C2D_AlignCenter);
-	footer(&t, "Cancelar", yes[ask], foot, down, tick);
+	const char* const labels[ASK_BUTTONS] = { "Cancelar", yes[ask] };
+	footer(&t, labels, ASK_BUTTONS, foot, down, tick);
 }
 
 /* el boton que hay en un punto de la pantalla (la barra de abajo es la fila ROW_FOOTER) */
 static bool buttonAt(int x, int y, int scroll, bool confirm, int* row, int* cellOut) {
 	if (y >= FOOT_Y) {
 		*row = ROW_FOOTER;
-		*cellOut = x >= 160;
+		*cellOut = x * (confirm ? ASK_BUTTONS : FOOT_BUTTONS) / 320;
 		return true;
 	}
 	if (confirm || x < CTRL_X || x >= CTRL_X + CTRL_W) {
@@ -455,12 +467,12 @@ static void saveSlot(const MenuHost* host) {
 	}
 }
 
-bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
+MenuResult menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 	noMap = !hasMap;
 	int sel = ROW_SLOT;
 	int act = 0; /* en el grupo de acciones: 0 guardar, 1 cargar */
 	readSlot(host);
-	int foot = 1; /* Continuar */
+	int foot = FOOT_RESUME; /* al preguntar: 0 cancelar, 1 aceptar */
 	int confirm = ASK_NOTHING;
 	float scroll = 0, target = 0;
 	int detent = 0; /* ultimo "diente" del desplazamiento que sono */
@@ -574,12 +586,12 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 				} else if (down & KEY_B) {
 					audio_click(CLICK_UP);
 					confirm = ASK_NOTHING;
-					foot = 0;
+					foot = FOOT_RESUME;
 				}
 			} else {
 				if (down & KEY_B) {
 					audio_click(CLICK_UP);
-					return true;
+					return MENU_RESUME;
 				}
 				int step = down & KEY_DOWN ? 1 : down & KEY_UP ? ROWS - 1 : 0;
 				if (step) {
@@ -600,7 +612,7 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 						pushCell = act;
 					}
 				} else if (sel == ROW_FOOTER) {
-					if (dir) foot = dir > 0;
+					if (dir && foot + dir >= 0 && foot + dir < FOOT_BUTTONS) foot += dir;
 					if (down & KEY_A) {
 						pushRow = ROW_FOOTER;
 						pushCell = foot;
@@ -652,25 +664,27 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			} else if (confirm) {
 				int what = applyCell ? confirm : ASK_NOTHING;
 				confirm = ASK_NOTHING;
-				foot = 0;
 				if (what == ASK_EXIT) {
-					return false;
+					return MENU_EXIT;
+				}
+				if (what == ASK_RESTART) {
+					return MENU_RESTART;
 				}
 				if (what == ASK_OVERWRITE) {
 					saveSlot(host);
 				}
 				if (what == ASK_LOAD) {
 					if (host->stateLoad(settings.slot)) {
-						return true; /* a jugar desde ahi */
+						return MENU_RESUME; /* a jugar desde ahi */
 					}
 					snprintf(stateTitle, sizeof(stateTitle), "Ranura %d: no se pudo cargar", settings.slot + 1);
 				}
-				foot = 1;
+				foot = FOOT_RESUME;
 			} else {
-				if (applyCell) {
-					return true; /* continuar */
+				if (applyCell == FOOT_RESUME) {
+					return MENU_RESUME;
 				}
-				confirm = ASK_EXIT;
+				confirm = applyCell == FOOT_EXIT ? ASK_EXIT : ASK_RESTART;
 				foot = 0; /* por defecto, cancelar */
 			}
 		}
@@ -689,5 +703,5 @@ bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host) {
 			}
 		}
 	}
-	return false;
+	return MENU_EXIT;
 }

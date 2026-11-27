@@ -48,6 +48,7 @@ There are no releases yet: [build it from source](#building), then:
 | Pick a game | D-Pad, then **A** |
 | Switch ROM folder | **X** |
 | Pause menu | Touch the bottom screen |
+| Start the game from the beginning | **Reiniciar** in the pause menu |
 | Leave the menu | **B**, or **Continuar** |
 | Quit the app | **START** in the game list |
 
@@ -60,6 +61,8 @@ There are no releases yet: [build it from source](#building), then:
 | Save states | `/gba-ds/estados/` |
 | Settings | `/gba-ds/ajustes/` |
 | Performance log | `/gba-ds/perf.txt` |
+
+A game opens from the state in its selected slot, if there is one. **Reiniciar** starts it from the beginning, with your battery save.
 
 Save states are kept apart from mGBA's own `.ss` files, which are never touched. Loading a state doesn't replace your battery save.
 

@@ -36,7 +36,13 @@ typedef struct {
 	bool (*stateLoad)(int slot);
 } MenuHost;
 
-/* El menu, hasta que se cierra. false: salir del juego. */
-bool menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host);
+typedef enum {
+	MENU_RESUME,  /* seguir jugando */
+	MENU_RESTART, /* volver a cargar el juego desde cero */
+	MENU_EXIT,    /* salir a la lista */
+} MenuResult;
+
+/* El menu, hasta que se cierra. */
+MenuResult menu_run(C3D_RenderTarget* bottom, bool hasMap, const MenuHost* host);
 
 #endif

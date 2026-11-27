@@ -376,9 +376,11 @@ static bool stateLoad(int slot) {
 
 static const MenuHost menuHost = { drawGame, stateInfo, stateSave, stateLoad };
 
-/* Corre un juego hasta que se elige salir en el menu (tocando la pantalla inferior). */
-static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget* bottomTarget, u32* staging,
-		C3D_Tex* tex) {
+/* Corre un juego hasta que se elige salir o reiniciar en el menu (tocando la pantalla inferior).
+ * resume: seguir desde el estado de la ranura elegida, si hay uno; si no, el juego arranca desde cero.
+ * Devuelve true si hay que volver a cargarlo desde cero. */
+static bool play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget* bottomTarget, u32* staging,
+		C3D_Tex* tex, bool resume) {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/%s", romDirs[romDir], name);
 	consoleClear();
@@ -398,7 +400,7 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 			gfxFlushBuffers();
 			gspWaitForVBlank();
 		}
-		return;
+		return false;
 	}
 	/* el dibujado de la GBA en su propio hilo (nucleo 2), como el mGBA oficial; hay que reiniciar
 	 * el nucleo para que lo tome */
@@ -419,7 +421,6 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 	if (gba && !searching) {
 		snprintf(perfIdle, sizeof(perfIdle), "bucle conocido %08X", (unsigned) gba->idleLoop);
 	}
-	audio_start(&emu);
 	menuEmu = &emu;
 	snprintf(menuRom, sizeof(menuRom), "%s", name);
 	char* dot = strrchr(menuRom, '.');
@@ -427,6 +428,11 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 		*dot = 0;
 	}
 	prefs_load(menuRom);
+	char when[32];
+	if (resume && stateInfo(settings.slot, when, sizeof(when))) {
+		stateLoad(settings.slot); /* si falla, el juego arranca desde cero */
+	}
+	audio_start(&emu);
 
 	bool hasMap = mapview_open(path, emu.gameCode);
 	/* la pantalla de abajo pasa de la consola de texto a la GPU */
@@ -448,7 +454,10 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 	u64 emuSum = 0, emuMax = 0, upSum = 0, waitSum = 0, soundSum = 0, blockedSum = 0;
 	unsigned frames = 0, slow = 0;
 	u32 lastVblank = C3D_FrameCounter(0);
-	u32 blockedKeys = 0; /* botones que cerraron el menu: no llegan al juego hasta soltarlos */
+	/* botones que cerraron el menu (o que ya estaban pulsados): no llegan al juego hasta soltarlos */
+	hidScanInput();
+	u32 blockedKeys = hidKeysHeld();
+	bool restart = false;
 	for (;;) {
 		if (aptShouldJumpToHome() || aptShouldClose()) {
 			outputWait();
@@ -460,9 +469,10 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 		if (hidKeysDown() & KEY_TOUCH) {
 			outputWait();
 			audio_hold(true);
-			bool resume = menu_run(bottomTarget, hasMap, &menuHost);
+			MenuResult result = menu_run(bottomTarget, hasMap, &menuHost);
 			prefs_save(menuRom);
-			if (!resume) {
+			if (result != MENU_RESUME) {
+				restart = result == MENU_RESTART;
 				break;
 			}
 			audio_hold(false);
@@ -558,6 +568,7 @@ static void play(const char* name, C3D_RenderTarget* topTarget, C3D_RenderTarget
 	__gcov_dump();
 	__gcov_reset();
 #endif
+	return restart;
 }
 
 int main(void) {
@@ -596,7 +607,10 @@ int main(void) {
 		}
 		int sel = 0;
 		while ((sel = pickRom(sel)) >= 0) {
-			play(roms[sel], topTarget, bottomTarget, staging, &tex);
+			bool resume = true;
+			while (play(roms[sel], topTarget, bottomTarget, staging, &tex, resume)) {
+				resume = false; /* reiniciar: desde cero, sin cargar el estado */
+			}
 		}
 		outputExit();
 		menu_exit();
